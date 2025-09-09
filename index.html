@@ -1,301 +1,252 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Fleet Map</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Fleet Map</title>
 
-        body {
-            font-family: Arial, sans-serif;
-            height: 100vh;
-            display: flex;
-            flex-direction: column;
-        }
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://js.zohostatic.com/zohocrm/v2.0/sdk.js"></script>
 
-        .search-bar {
-            background: #f4f4f4;
-            padding: 10px;
-            border-bottom: 1px solid #ddd;
-        }
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: Arial, sans-serif;
+      overflow: hidden;
+    }
 
-        .search-input {
-            width: 300px;
-            padding: 8px 12px;
-            border: 1px solid #ccc;
-            border-radius: 4px;
-            font-size: 14px;
-        }
+    #container {
+      display: flex;
+      height: 100%;
+    }
 
-        .map-container {
-            flex: 1;
-            position: relative;
-        }
+    #sidebar {
+      width: 300px;
+      background: #f4f4f4;
+      border-right: 1px solid #ccc;
+      padding: 10px;
+      overflow-y: auto;
+    }
 
-        #map {
-            height: 100%;
-            width: 100%;
-        }
+    #map {
+      flex: 1;
+    }
 
-        .vehicle-popup {
-            font-family: Arial, sans-serif;
-            font-size: 13px;
-            max-width: 280px;
-        }
+    .truck-item {
+      padding: 8px;
+      border-bottom: 1px solid #ddd;
+      cursor: pointer;
+    }
 
-        .popup-header {
-            background: #34495e;
-            color: white;
-            padding: 8px 12px;
-            margin: -12px -16px 8px -16px;
-            font-weight: 500;
-        }
+    .truck-item:hover {
+      background: #eaeaea;
+    }
 
-        .popup-row {
-            display: flex;
-            justify-content: space-between;
-            margin: 4px 0;
-            padding: 2px 0;
-        }
+    .search-input {
+      width: 100%;
+      padding: 6px 10px;
+      margin-bottom: 10px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+    }
 
-        .popup-label {
-            color: #7f8c8d;
-            font-weight: 500;
-        }
+    .vehicle-popup {
+      font-size: 13px;
+      line-height: 1.4em;
+    }
 
-        .popup-value {
-            color: #2c3e50;
-        }
+    .popup-header {
+      font-weight: bold;
+      font-size: 14px;
+      margin-bottom: 6px;
+    }
 
-        .popup-status {
-            display: inline-block;
-            padding: 2px 6px;
-            border-radius: 3px;
-            font-size: 11px;
-            font-weight: 500;
-            color: white;
-        }
-    </style>
+    .popup-row {
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .popup-label {
+      font-weight: bold;
+      color: #555;
+    }
+
+    .popup-value {
+      color: #333;
+    }
+
+    .popup-status {
+      padding: 2px 5px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: bold;
+      color: #fff;
+    }
+  </style>
 </head>
 <body>
-    <div class="search-bar">
-        <input type="text" class="search-input" placeholder="Search truck number..." id="searchInput" />
-    </div>
+<div id="container">
+  <div id="sidebar">
+    <input type="text" id="searchInput" class="search-input" placeholder="Search truck name...">
+    <div id="truckList"></div>
+  </div>
+  <div id="map"></div>
+</div>
 
-    <div class="map-container">
-        <div id="map"></div>
-    </div>
+<script>
+  let map;
+  let markers = [];
+  let allVehicles = [];
+  let markerMap = {};
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
-    <script>
-        let map;
-        let markers = [];
-        let allVehicles = [];
+  const statusColors = {
+    "on": "#27ae60",
+    "off": "#95a5a6",
+    "idle": "#f39c12",
+    "unknown": "#7f8c8d"
+  };
 
-        // Initialize map
-        function initMap() {
-            map = L.map('map').setView([39.8283, -98.5795], 4);
-            
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: '© OpenStreetMap contributors'
-            }).addTo(map);
+  function initMap() {
+    map = L.map('map').setView([37.0902, -95.7129], 4);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18
+    }).addTo(map);
+  }
 
-            // Load vehicles
-            loadVehicles();
+  function createVehicleMarker(status) {
+    const color = statusColors[status?.toLowerCase()] || "#7f8c8d";
+    return L.divIcon({
+      className: 'custom-marker',
+      html: `<div style="
+        background:${color};
+        border: 2px solid white;
+        border-radius: 50%;
+        width: 12px;
+        height: 12px;
+        box-shadow: 0 0 3px #000;
+      "></div>`,
+      iconSize: [12, 12],
+      iconAnchor: [6, 6]
+    });
+  }
+
+  function createPopup(vehicle) {
+    const status = vehicle["Ignition Status"] || "unknown";
+    const name = vehicle["Vehicle Label"] || vehicle["Vehicle Name"] || "Unnamed";
+    const lat = parseFloat(vehicle["Current Latitude"]);
+    const lng = parseFloat(vehicle["Current Longitude"]);
+    const speed = vehicle["Current Speed"] || "0";
+    const serial = vehicle["Device Serial Number"] || "N/A";
+    const driver = vehicle["Driver Name"] || "N/A";
+
+    return `
+      <div class="vehicle-popup">
+        <div class="popup-header">${name}</div>
+        <div class="popup-row"><span class="popup-label">Driver:</span> <span class="popup-value">${driver}</span></div>
+        <div class="popup-row"><span class="popup-label">Ignition:</span> <span class="popup-status" style="background:${statusColors[status.toLowerCase()] || '#7f8c8d'}">${status}</span></div>
+        <div class="popup-row"><span class="popup-label">Speed:</span> <span class="popup-value">${speed} mph</span></div>
+        <div class="popup-row"><span class="popup-label">Serial #:</span> <span class="popup-value">${serial}</span></div>
+        <div class="popup-row"><span class="popup-label">Lat/Lng:</span> <span class="popup-value">${lat.toFixed(4)}, ${lng.toFixed(4)}</span></div>
+      </div>
+    `;
+  }
+
+  function displayTruckList(vehicles) {
+    const list = document.getElementById("truckList");
+    list.innerHTML = "";
+
+    vehicles.forEach(vehicle => {
+      const name = vehicle["Vehicle Label"] || vehicle["Vehicle Name"] || "Unnamed";
+      const id = vehicle.id;
+
+      const item = document.createElement("div");
+      item.className = "truck-item";
+      item.textContent = name;
+      item.onclick = () => {
+        const marker = markerMap[id];
+        if (marker) {
+          map.setView(marker.getLatLng(), 13);
+          marker.openPopup();
         }
+      };
 
-        // Create vehicle marker
-        function createVehicleMarker(ignitionStatus) {
-            const statusColors = {
-                'on': '#27ae60',
-                'off': '#95a5a6',
-                'idle': '#f39c12',
-                'unknown': '#95a5a6'
-            };
-            
-            const color = statusColors[ignitionStatus?.toLowerCase()] || '#95a5a6';
-            
-            return L.divIcon({
-                className: 'vehicle-marker',
-                html: `<div style="
-                    background-color: ${color};
-                    border: 2px solid white;
-                    border-radius: 3px;
-                    width: 12px;
-                    height: 12px;
-                    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-                "></div>`,
-                iconSize: [12, 12],
-                iconAnchor: [6, 6]
-            });
-        }
+      list.appendChild(item);
+    });
+  }
 
-        // Create vehicle popup
-        function createVehiclePopup(vehicle) {
-            const name = vehicle.Vehicle_Label || vehicle.Vehicle_Name || vehicle.Name || 'Unknown Vehicle';
-            const ignitionStatus = vehicle.Ignition_Status || 'Unknown';
-            const lat = parseFloat(vehicle.Current_Latitude);
-            const lng = parseFloat(vehicle.Current_Longitude);
-            
-            const statusColors = {
-                'on': '#27ae60',
-                'off': '#95a5a6',
-                'idle': '#f39c12',
-                'unknown': '#95a5a6'
-            };
-            
-            const statusColor = statusColors[ignitionStatus.toLowerCase()] || '#95a5a6';
+  function displayVehicles(vehicles) {
+    markers.forEach(m => map.removeLayer(m));
+    markers = [];
+    markerMap = {};
 
-            let popupContent = `
-                <div class="vehicle-popup">
-                    <div class="popup-header">${name}</div>
-                    <div class="popup-row">
-                        <span class="popup-label">Ignition:</span>
-                        <span class="popup-status" style="background: ${statusColor}">${ignitionStatus}</span>
-                    </div>
-                    <div class="popup-row">
-                        <span class="popup-label">Location:</span>
-                        <span class="popup-value">${lat.toFixed(4)}, ${lng.toFixed(4)}</span>
-                    </div>`;
+    let bounds = [];
 
-            if (vehicle.Current_Speed != null) {
-                popupContent += `
-                    <div class="popup-row">
-                        <span class="popup-label">Speed:</span>
-                        <span class="popup-value">${vehicle.Current_Speed} mph</span>
-                    </div>`;
-            }
+    vehicles.forEach(vehicle => {
+      const lat = parseFloat(vehicle["Current Latitude"]);
+      const lng = parseFloat(vehicle["Current Longitude"]);
+      const id = vehicle.id;
 
-            if (vehicle.Device_Serial_Number) {
-                popupContent += `
-                    <div class="popup-row">
-                        <span class="popup-label">Device S/N:</span>
-                        <span class="popup-value">${vehicle.Device_Serial_Number}</span>
-                    </div>`;
-            }
+      if (!isNaN(lat) && !isNaN(lng)) {
+        const status = vehicle["Ignition Status"] || "unknown";
 
-            popupContent += `</div>`;
-            return popupContent;
-        }
+        const marker = L.marker([lat, lng], {
+          icon: createVehicleMarker(status)
+        }).bindPopup(createPopup(vehicle)).addTo(map);
 
-        // Load vehicles from Zoho CRM
-        function loadVehicles() {
-            // Check if ZOHO SDK is available (will be in CRM web tab)
-            if (typeof ZOHO !== 'undefined' && ZOHO.CRM && ZOHO.CRM.API) {
-                ZOHO.CRM.API.getAllRecords({
-                    Entity: "Vehicles",
-                    sort_order: "asc",
-                    per_page: 200
-                }).then(function(data) {
-                    if (data.data) {
-                        allVehicles = data.data;
-                        displayVehicles(allVehicles);
-                    }
-                }).catch(function(error) {
-                    console.error("Error loading vehicles:", error);
-                });
-            } else {
-                // Demo data for preview (remove this section when deploying to CRM)
-                console.log("ZOHO SDK not available - using demo data for preview");
-                allVehicles = [
-                    {
-                        Vehicle_Label: "Truck 001",
-                        Current_Latitude: 35.1495,
-                        Current_Longitude: -90.0490,
-                        Ignition_Status: "on",
-                        Current_Speed: 45,
-                        Device_Serial_Number: "GPS001"
-                    },
-                    {
-                        Vehicle_Label: "Truck 002", 
-                        Current_Latitude: 35.1195,
-                        Current_Longitude: -89.9710,
-                        Ignition_Status: "off",
-                        Current_Speed: 0,
-                        Device_Serial_Number: "GPS002"
-                    }
-                ];
-                displayVehicles(allVehicles);
-            }
-        }
+        markers.push(marker);
+        markerMap[id] = marker;
+        bounds.push([lat, lng]);
+      }
+    });
 
-        // Display vehicles on map
-        function displayVehicles(vehicles) {
-            // Clear existing markers
-            markers.forEach(marker => map.removeLayer(marker));
-            markers = [];
+    displayTruckList(vehicles);
 
-            let bounds = [];
+    if (bounds.length === 1) {
+      map.setView(bounds[0], 13);
+    } else if (bounds.length > 1) {
+      map.fitBounds(bounds, { padding: [20, 20] });
+    }
+  }
 
-            vehicles.forEach(vehicle => {
-                const lat = parseFloat(vehicle.Current_Latitude);
-                const lng = parseFloat(vehicle.Current_Longitude);
+  function loadVehicles() {
+    ZOHO.CRM.API.getAllRecords({
+      Entity: "Vehicles",
+      sort_order: "asc",
+      per_page: 200
+    }).then(function(response) {
+      if (response.data) {
+        allVehicles = response.data;
+        displayVehicles(allVehicles);
+      }
+    }).catch(function(error) {
+      console.error("Error loading vehicles:", error);
+    });
+  }
 
-                if (!isNaN(lat) && !isNaN(lng)) {
-                    const status = vehicle.Ignition_Status || 'Unknown';
-                    
-                    const marker = L.marker([lat, lng], {
-                        icon: createVehicleMarker(status)
-                    }).addTo(map);
+  function filterTruckList(term) {
+    const filtered = allVehicles.filter(vehicle => {
+      const name = (vehicle["Vehicle Label"] || vehicle["Vehicle Name"] || "").toLowerCase();
+      return name.includes(term.toLowerCase());
+    });
+    displayVehicles(filtered);
+  }
 
-                    marker.bindPopup(createVehiclePopup(vehicle));
-                    markers.push(marker);
-                    bounds.push([lat, lng]);
-                }
-            });
+  document.addEventListener("DOMContentLoaded", function() {
+    initMap();
 
-            if (bounds.length > 0) {
-                if (bounds.length > 1) {
-                    map.fitBounds(bounds, { padding: [20, 20] });
-                } else {
-                    map.setView(bounds[0], 13);
-                }
-            }
-        }
+    if (typeof ZOHO !== "undefined" && ZOHO.embeddedApp) {
+      ZOHO.embeddedApp.on("PageLoad", function() {
+        ZOHO.embeddedApp.init().then(loadVehicles);
+      });
+    }
 
-        // Search functionality
-        function searchVehicles(searchTerm) {
-            if (!searchTerm.trim()) {
-                displayVehicles(allVehicles);
-                return;
-            }
-
-            const filtered = allVehicles.filter(vehicle => {
-                const name = (vehicle.Vehicle_Label || vehicle.Vehicle_Name || vehicle.Name || '').toLowerCase();
-                const serialNumber = (vehicle.Device_Serial_Number || '').toLowerCase();
-                const search = searchTerm.toLowerCase();
-                
-                return name.includes(search) || serialNumber.includes(search);
-            });
-
-            displayVehicles(filtered);
-        }
-
-        // Initialize when page loads
-        document.addEventListener('DOMContentLoaded', function() {
-            // Initialize Zoho SDK if available
-            if (typeof ZOHO !== 'undefined' && ZOHO.embeddedApp) {
-                ZOHO.embeddedApp.on("PageLoad", function(data) {
-                    initMap();
-                });
-                ZOHO.embeddedApp.init();
-            } else {
-                // Initialize directly for preview
-                initMap();
-            }
-            
-            // Setup search
-            const searchInput = document.getElementById('searchInput');
-            searchInput.addEventListener('input', function() {
-                searchVehicles(this.value);
-            });
-        });
-    </script>
+    document.getElementById("searchInput").addEventListener("input", function(e) {
+      filterTruckList(e.target.value);
+    });
+  });
+</script>
 </body>
 </html>
